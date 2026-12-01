@@ -468,23 +468,33 @@ document.getElementById('owner-live-fullscreen').onclick=()=>{
 </script><script id="pikbot-sponsor-owner">
 (function(){
  const form=document.getElementById('sponsor-form'),notice=document.getElementById('sponsor-notice'),list=document.getElementById('sponsor-list');
- async function api(url,options){const response=await fetch(url,{credentials:'same-origin',...options});const data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');return data;}
+ async function api(url,payload){
+  const options={credentials:'same-origin',cache:'no-store'};
+  if(payload){
+   options.method='POST';
+   options.headers={'Content-Type':'application/json','X-CSRF-Token':{{ csrf|tojson }}};
+   options.body=JSON.stringify(payload);
+  }
+  const response=await fetch(url,options);
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'Request failed');
+  return data;
+ }
  window.loadSponsors=async function(){
   list.replaceChildren();try{
    const data=await api('/api/owner/sponsors');
    for(const sponsor of data.sponsors||[]){
     const box=document.createElement('div');box.className='panel';
-    const heading=document.createElement('strong');heading.textContent=sponsor.name+' · 
-+sponsor.monthly_price+'/month';box.append(heading);
+    const heading=document.createElement('strong');heading.textContent=sponsor.name+' · $'+sponsor.monthly_price+'/month';box.append(heading);
     const details=document.createElement('p');details.textContent=sponsor.message+' · '+sponsor.start_date+' to '+sponsor.end_date;box.append(details);
     const paid=document.createElement('label');paid.textContent=' Payment confirmed ';const paidCheck=document.createElement('input');paidCheck.type='checkbox';paidCheck.checked=sponsor.paid;paid.append(paidCheck);
     const active=document.createElement('label');active.textContent=' Campaign active ';const activeCheck=document.createElement('input');activeCheck.type='checkbox';activeCheck.checked=sponsor.active;active.append(activeCheck);
-    const save=document.createElement('button');save.type='button';save.textContent='Save status';save.onclick=async()=>{try{await api('/api/owner/sponsors/'+sponsor.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active:activeCheck.checked,paid:paidCheck.checked})});notice.textContent='Sponsor updated.';}catch(e){notice.textContent=e.message;}};
+    const save=document.createElement('button');save.type='button';save.textContent='Save status';save.onclick=async()=>{try{await api('/api/owner/sponsors/'+sponsor.id+'/status',{active:activeCheck.checked,paid:paidCheck.checked});notice.textContent='Sponsor updated.';}catch(e){notice.textContent=e.message;}};
     box.append(paid,active,save);list.append(box);
    }
    if(!data.sponsors?.length)notice.textContent='No sponsors yet.';
   }catch(e){notice.textContent=e.message;}
  };
- form.addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));data.monthly_price=Number(data.monthly_price);try{await api('/api/owner/sponsors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});notice.textContent='Sponsor saved.';form.reset();await window.loadSponsors();}catch(err){notice.textContent=err.message;}});
+ form.addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));data.monthly_price=Number(data.monthly_price);try{await api('/api/owner/sponsors',data);notice.textContent='Sponsor saved.';form.reset();await window.loadSponsors();}catch(err){notice.textContent=err.message;}});
 })();
 </script></body></html>

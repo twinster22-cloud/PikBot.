@@ -1402,8 +1402,18 @@ for(const role of ['member','owner']){
   button.disabled=true;status.textContent='Checking current lines and reviewing picks…';results.replaceChildren();
   try{
    const query=new URLSearchParams({sport:root.querySelector('[data-auto-sport]').value,bookmaker:root.querySelector('[data-auto-platform]').value});
-   const response=await fetch('/api/picks/auto-ticket?'+query,{credentials:'same-origin',cache:'no-store'});
-   const data=await response.json();if(!response.ok)throw Error(data.error||'Ticket unavailable');
+   let response,data;
+   const deadline=Date.now()+18000;
+   for(let attempt=0;attempt<4;attempt++){
+    response=await fetch('/api/picks/auto-ticket?'+query,{
+     credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(Math.max(1,deadline-Date.now()))
+    });
+    data=await response.json();
+    if(response.status!==503||data.code!=='history_pending'||attempt===3||Date.now()+3000>=deadline)break;
+    status.textContent='Loading player history. Checking again automatically…';
+    await new Promise(resolve=>setTimeout(resolve,3000));
+   }
+   if(!response.ok)throw Error(data.error||'Ticket unavailable');
    status.textContent=data.note||'Research ticket generated.';
    for(const pick of data.ticket||[]){
     const line=document.createElement('p');

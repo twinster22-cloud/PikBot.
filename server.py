@@ -254,6 +254,8 @@ def todays_predictions(_sport=None, _bookmaker=None):
                                             read_history_cache, write_history_cache))
         if not set(player_history.COLUMNS).issubset(history.columns):
             return jsonify(error='The player history has invalid columns.'), 503
+    except history_loader.HistoryPending as exc:
+        return jsonify(error=str(exc), code='history_pending'), 503, {'Retry-After': '3'}
     except today.FeedError as exc:
         app.logger.error('Player picks provider failure: sport=%s bookmaker=%s reason=%s', sport, bookmaker, str(exc))
         return jsonify(error=str(exc)), 503
@@ -1307,7 +1309,7 @@ def active_sponsor():
 @owner_required
 def owner_sponsors():
     if request.method=='POST':
-        check_csrf()
+        check_csrf(request.headers.get('X-CSRF-Token'))
         data=request.get_json(silent=True) or {}
         name=str(data.get('name','')).strip()[:100]
         message=str(data.get('message','')).strip()[:220]
@@ -1350,7 +1352,7 @@ def owner_sponsors():
 @app.post('/api/owner/sponsors/<int:sponsor_id>/status')
 @owner_required
 def sponsor_status(sponsor_id):
-    check_csrf()
+    check_csrf(request.headers.get('X-CSRF-Token'))
     data=request.get_json(silent=True) or {}
     if not isinstance(data.get('active'),bool) or not isinstance(data.get('paid'),bool):
         return jsonify(error='Active and paid must be true or false.'),400
