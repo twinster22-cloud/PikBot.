@@ -17,14 +17,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - run: pip install -r requirements.txt pytest pglast
+      - run: python -m pytest -q
       - name: Check dashboard JavaScript syntax
         run: |
           python - <<'PY'
           import pathlib, re
           html = pathlib.Path('static/index.html').read_text()
-          scripts = re.findall(r'<script>(.*?)</script>', html, re.S)
+          scripts = re.findall(r'<script\b[^>]*>(.*?)</script>', html, re.S)
           assert scripts, 'Dashboard script not found'
           pathlib.Path('/tmp/pikbot-dashboard.js').write_text('\n'.join(scripts))
           PY
@@ -36,6 +36,6 @@ jobs:
           import pathlib, re
           from jinja2 import Environment, FileSystemLoader
           html = Environment(loader=FileSystemLoader('templates')).get_template('owner.html').render(csrf='ci-only')
-          pathlib.Path('/tmp/pikbot-owner.js').write_text('\n'.join(re.findall(r'<script>(.*?)</script>', html, re.S)))
+          pathlib.Path('/tmp/pikbot-owner.js').write_text('\n'.join(re.findall(r'<script\b[^>]*>(.*?)</script>', html, re.S)))
           PYTHON
           node --check /tmp/pikbot-owner.js

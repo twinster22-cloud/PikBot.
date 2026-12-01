@@ -29,7 +29,7 @@ class HistoryTests(unittest.TestCase):
     def setUp(self):
         history_loader.JOBS.clear()
         self.now = datetime(2026, 11, 5, tzinfo=timezone.utc)
-        self.offers = pd.DataFrame({'player': ['A']})
+        self.offers = pd.DataFrame({'player': ['A'], 'stat': ['PTS']})
         self.frame = pd.DataFrame([{'player': 'A', 'sport': 'NBA', 'stat': 'PTS',
                                    'date': '2026-11-04', 'value': 20}])
 
@@ -56,6 +56,12 @@ class HistoryTests(unittest.TestCase):
                                      read_cache=lambda key: self.frame)
         self.assertEqual(len(result), 1)
         provider.assert_not_called()
+
+    def test_mlb_cache_distinguishes_hitting_from_pitching(self):
+        hitting = self.offers.assign(stat='H')
+        pitching = self.offers.assign(stat='SO')
+        self.assertNotEqual(history_loader.cache_key('MLB', hitting, self.now),
+                            history_loader.cache_key('MLB', pitching, self.now))
 
     def test_failed_jobs_retry_after_fixed_cooldown(self):
         future = Future()
@@ -113,8 +119,10 @@ class BillingTests(unittest.TestCase):
                 self.assertEqual(membership.subscription_access('cus_test'), expected)
 
     def test_failed_payment_cannot_fall_back_to_trial(self):
-        record = {'customer_id': 'cus_test', 'trial_ends': datetime.now(timezone.utc) + timedelta(days=5)}
-        with patch('membership.private_paid_test', return_value=False), \
+        record = {'email': 'trial@example.com', 'customer_id': 'cus_test',
+                  'trial_ends': datetime.now(timezone.utc) + timedelta(days=5)}
+        with patch('membership.complimentary_plus', return_value=False), \
+             patch('membership.private_paid_test', return_value=False), \
              patch('membership.subscription_access', return_value='payment_required'):
             self.assertEqual(membership.access(record), 'payment_required')
 
@@ -156,6 +164,16 @@ class BillingTests(unittest.TestCase):
 
     def test_expanded_stripe_ids_are_resolved(self):
         self.assertEqual(membership.stripe_id(stripe.StripeObject.construct_from({'id': 'cus_test'}, 'unit')), 'cus_test')
+
+    def test_auto_pick_returns_retry_signal_when_history_is_pending(self):
+        with patch('membership.account', return_value={'email': 'member@example.com'}), \
+             patch('membership.access', return_value='subscriber'), \
+             patch('today.offers', return_value=[{'player': 'A', 'stat': 'PTS'}]), \
+             patch('history_loader.load', side_effect=history_loader.HistoryPending('Loading')):
+            response = self.client.get('/api/picks/auto-ticket?sport=NBA')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json['code'], 'history_pending')
+        self.assertEqual(response.headers['Retry-After'], '3')
 
     def test_trial_payload_never_contains_paid_details(self):
         result = server.trial_public_board({'picks': [{'player': 'A', 'line': 20,

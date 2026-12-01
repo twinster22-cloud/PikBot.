@@ -132,6 +132,8 @@ def complimentary_plus(record):
 
 
 def access(record):
+    if record.get('billing_hold'):
+        return 'payment_required'
     if complimentary_plus(record):
         return 'subscriber'
     # Private, explicitly authorized complimentary subscriber account.
@@ -141,8 +143,6 @@ def access(record):
         return 'subscriber'
     if private_paid_test(record):
         return 'subscriber'
-    if record.get('billing_hold'):
-        return 'payment_required'
     paid = subscription_access(record.get('customer_id'))
     if paid is not None:
         return paid
@@ -199,9 +199,10 @@ def csrf_token():
     return session.setdefault('csrf', secrets.token_urlsafe(32))
 
 
-def check_csrf():
+def check_csrf(token=None):
     expected = session.get('csrf')
-    if not expected or not secrets.compare_digest(request.form.get('csrf', '').encode('utf-8'), expected.encode('utf-8')):
+    supplied = request.form.get('csrf', '') if token is None else token
+    if not expected or not secrets.compare_digest(supplied.encode('utf-8'), expected.encode('utf-8')):
         abort(400)
 
 
@@ -474,9 +475,11 @@ def logout():
 
 
 def broadcast_entitlement(record):
+    """Return broadcast access for owners and eligible Plus members."""
+    if record.get('billing_hold'):
+        return None
     if complimentary_plus(record):
         return 'plus'
-    """Broadcast access is owner-only or backed by a paid Plus price."""
     if private_paid_test(record):
         return 'owner'
     price_id = os.getenv('STRIPE_PLUS_PRICE_ID', '').strip()
@@ -512,13 +515,14 @@ def account_status():
     if not record:
         return jsonify(error='Sign in required'), 401
     is_owner = private_paid_test(record)
+    entitlement = broadcast_entitlement(record)
     return jsonify(
         role='owner' if is_owner else 'member',
         permissions={'owner_tools': is_owner, 'view_members': is_owner,
                      'view_finances': is_owner, 'issue_refunds': is_owner},
         private_paid_test=is_owner,
-        broadcast_access=bool(broadcast_entitlement(record)),
-        membership_tier='owner' if is_owner else ('plus' if broadcast_entitlement(record) == 'plus' else 'regular_or_trial'),
+        broadcast_access=bool(entitlement),
+        membership_tier='owner' if is_owner else ('plus' if entitlement == 'plus' else 'regular_or_trial'),
         access=access(record), csrf=csrf_token(), trial_ends=record['trial_ends'].isoformat(),
         billing_ready=billing_ready(),
         has_customer=bool(record['customer_id']),

@@ -74,6 +74,21 @@ class SecurityTests(unittest.TestCase):
              patch('membership.private_paid_test', return_value=True):
             self.assertEqual(self.client.post('/api/analyze').status_code, 400)
 
+    def test_sponsor_json_writes_require_matching_csrf(self):
+        with self.client.session_transaction() as session:
+            session['csrf'] = 'unit-csrf'
+        with patch('membership.account', return_value={'email': 'owner@example.com'}), \
+             patch('membership.private_paid_test', return_value=True), \
+             patch('server.database') as database:
+            response = self.client.post('/api/owner/sponsors/1/status',
+                                        json={'active': True, 'paid': True})
+            self.assertEqual(response.status_code, 400)
+            database.assert_not_called()
+            response = self.client.post('/api/owner/sponsors/1/status',
+                                        json={'active': True, 'paid': True},
+                                        headers={'X-CSRF-Token': 'unit-csrf'})
+            self.assertEqual(response.status_code, 200)
+
     def test_membership_does_not_grant_owner_permissions(self):
         from datetime import datetime, timezone
         record = {'email': 'member@example.com', 'customer_id': 'cus_test',
@@ -81,6 +96,7 @@ class SecurityTests(unittest.TestCase):
         for owner, expected in [(False, 'member'), (True, 'owner')]:
             with patch('membership.account', return_value=record), \
                  patch('membership.access', return_value='subscriber'), \
+                 patch('membership.complimentary_plus', return_value=False), \
                  patch('membership.private_paid_test', return_value=owner):
                 response = self.client.get('/api/account')
                 self.assertEqual(response.json['role'], expected)

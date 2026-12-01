@@ -13,6 +13,11 @@ POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix='pikbot-history')
 LOCK = Lock()
 JOBS = {}
 MAX_JOBS = 24
+FAILURE_COOLDOWN = 15
+
+
+class HistoryPending(FeedError):
+    """The shared player history job has not finished yet."""
 
 
 def cache_key(sport, offers, now):
@@ -20,6 +25,10 @@ def cache_key(sport, offers, now):
     identity = [sport, now.date().isoformat(), players, 'team-minutes-v1']
     if sport == 'NBA':
         identity.append('nba-franchise-box-v3')
+    if sport == 'MLB':
+        # MLB reserve history depends on the requested stat groups for each player.
+        markets = offers[['player', 'stat']].drop_duplicates()
+        identity.append(sorted(markets.itertuples(index=False, name=None)))
     return sha256(json.dumps(identity).encode()).hexdigest()
 
 
@@ -27,7 +36,7 @@ def load(sport, offers, now, provider, read_cache=None, write_cache=None):
     key = cache_key(sport, offers, now)
     with LOCK:
         for old, (future, expiry) in list(JOBS.items()):
-            if future.done() and expiry < monotonic():
+            if future.done() and expiry <= monotonic():
                 del JOBS[old]
         job = JOBS.get(key)
         if job is None:
@@ -52,14 +61,13 @@ def load(sport, offers, now, provider, read_cache=None, write_cache=None):
         else:
             future, _ = job
         if not future.done():
-            # Allow a brief wait for fast cache/provider responses without tying up workers indefinitely.
-            raise FeedError('Player history is loading. Picks will appear when the provider finishes.')
+            raise HistoryPending('Player history is loading. Picks will appear when the provider finishes.')
         try:
             return future.result()
         except Exception as exc:
             _, expiry = JOBS[key]
-            # A failed future must not poison the same player's subsequent requests.
-            JOBS.pop(key, None)
+            # Share the failure briefly before retrying the upstream provider.
+            JOBS[key] = (future, min(expiry, monotonic() + FAILURE_COOLDOWN))
             # Errors are bounded; do not expose provider URLs or secret query parameters.
             if isinstance(exc, FeedError):
                 raise exc
