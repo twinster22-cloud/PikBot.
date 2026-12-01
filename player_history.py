@@ -165,7 +165,7 @@ def sportsdata_post(provider, host, key, endpoint, **body):
         return payload['data']
     except requests.HTTPError as exc:
         status = exc.response.status_code
-        if status == 429 or (provider == 'DunkAPI' and status == 402):
+        if status in {402, 429}:
             raise FeedQuotaError(f'{provider} request or credit limit reached.') from None
         raise FeedError(f'{provider} denied the stats request (HTTP {status}). Check key and credits.') from None
     except (requests.RequestException, ValueError):
